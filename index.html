@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InSAR地表位移实时监测看板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+            font-family: 'Microsoft YaHei', sans-serif;
+        }
+        .stat-card {
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            backdrop-filter: blur(10px);
+        }
+        .chart-container, .table-container {
+            background: rgba(30, 41, 59, 0.6);
+            border: 1px solid #334155;
+            backdrop-filter: blur(10px);
+        }
+        .highlight-row {
+            background-color: rgba(239, 68, 68, 0.2) !important;
+        }
+        .warning-row {
+            background-color: rgba(245, 158, 11, 0.15) !important;
+        }
+    </style>
+</head>
+<body class="text-white p-4 md:p-6">
+    <!-- 顶部标题栏 -->
+    <div class="text-center mb-6">
+        <h1 class="text-2xl md:text-3xl font-bold text-white mb-2">InSAR地表位移实时监测看板</h1>
+        <p class="text-[#94a3b8] text-sm md:text-base">边坡形变监测系统</p>
+    </div>
+
+    <!-- 统计卡片区域 -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <!-- 累计最大位移 -->
+        <div class="stat-card rounded-lg p-4 text-center">
+            <div class="text-[#94a3b8] text-xs md:text-sm mb-1">累计最大位移</div>
+            <div class="text-2xl md:text-3xl font-bold text-blue-400">12.0</div>
+            <div class="text-[#94a3b8] text-xs">mm</div>
+        </div>
+        <!-- 当前形变速率 -->
+        <div class="stat-card rounded-lg p-4 text-center">
+            <div class="text-[#94a3b8] text-xs md:text-sm mb-1">当前形变速率</div>
+            <div class="text-2xl md:text-3xl font-bold text-orange-400">0.00</div>
+            <div class="text-[#94a3b8] text-xs">mm/h</div>
+        </div>
+        <!-- 监测点状态 -->
+        <div class="stat-card rounded-lg p-4 text-center">
+            <div class="text-[#94a3b8] text-xs md:text-sm mb-1">监测点状态</div>
+            <div class="text-2xl md:text-3xl font-bold text-[#f59e0b]">预警</div>
+            <div class="text-[#94a3b8] text-xs">Status</div>
+        </div>
+        <!-- 数据更新时间 -->
+        <div class="stat-card rounded-lg p-4 text-center">
+            <div class="text-[#94a3b8] text-xs md:text-sm mb-1">数据更新时间</div>
+            <div class="text-lg md:text-xl font-bold text-white">2026-01-01</div>
+            <div class="text-[#94a3b8] text-xs">23:00</div>
+        </div>
+    </div>
+
+    <!-- 主体区域 -->
+    <div class="space-y-6">
+        <!-- 曲线图区域 -->
+        <div class="chart-container rounded-lg p-4">
+            <h3 class="text-lg font-semibold mb-4 text-white">地表位移与形变速率趋势图</h3>
+            <div id="displacementChart" style="width: 100%; height: 400px;"></div>
+        </div>
+
+        <!-- 数据表区域 -->
+        <div class="table-container rounded-lg p-4">
+            <h3 class="text-lg font-semibold mb-4 text-white">逐小时监测数据表</h3>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-[#334155]">
+                            <th class="py-3 px-2 text-left text-[#94a3b8] font-medium">序号</th>
+                            <th class="py-3 px-2 text-left text-[#94a3b8] font-medium">时间</th>
+                            <th class="py-3 px-2 text-right text-[#94a3b8] font-medium">累计位移(mm)</th>
+                            <th class="py-3 px-2 text-right text-[#94a3b8] font-medium">形变速率(mm/h)</th>
+                            <th class="py-3 px-2 text-center text-[#94a3b8] font-medium">状态</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dataTable">
+                        <!-- 数据将通过JS动态填充 -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 数据生成 ====================
+        // 生成24小时时间序列数据
+        function generateMonitoringData() {
+            const data = [];
+            const baseDate = new Date('2026-01-01T00:00:00');
+            
+            for (let i = 0; i < 24; i++) {
+                const time = new Date(baseDate.getTime() + i * 3600000);
+                const timeStr = `${String(time.getHours()).padStart(2, '0')}:00`;
+                
+                let displacement, rate;
+                
+                // 三阶段形变特征
+                if (i <= 10) {
+                    // 0-10点：缓慢形变，从0mm线性增长到4mm
+                    displacement = (4 / 10) * i;
+                    rate = i === 0 ? 0 : 0.4;
+                } else if (i <= 18) {
+                    // 10-18点：加速形变，从4mm快速增长到12mm
+                    // 8小时增长8mm，平均1mm/h
+                    displacement = 4 + (8 / 8) * (i - 10);
+                    rate = 1.0;
+                } else {
+                    // 18-23点：稳定阶段，保持12mm不变
+                    displacement = 12;
+                    rate = 0.00;
+                }
+                
+                // 确定状态
+                let status, statusClass;
+                if (displacement < 6) {
+                    status = '正常';
+                    statusClass = 'text-[#10b981]';
+                } else if (displacement < 10) {
+                    status = '预警';
+                    statusClass = 'text-[#f59e0b]';
+                } else {
+                    status = '危险';
+                    statusClass = 'text-[#ef4444]';
+                }
+                
+                data.push({
+                    index: i + 1,
+                    time: timeStr,
+                    displacement: parseFloat(displacement.toFixed(2)),
+                    rate: parseFloat(rate.toFixed(2)),
+                    status: status,
+                    statusClass: statusClass,
+                    rowClass: displacement >= 10 ? 'highlight-row' : (displacement >= 6 ? 'warning-row' : '')
+                });
+            }
+            return data;
+        }
+
+        const monitoringData = generateMonitoringData();
+
+        // ==================== 填充数据表 ====================
+        function renderTable() {
+            const tbody = document.getElementById('dataTable');
+            tbody.innerHTML = monitoringData.map(item => `
+                <tr class="border-b border-[#334155] ${item.rowClass} hover:bg-[#1e3a5f] transition-colors">
+                    <td class="py-2 px-2 text-[#94a3b8]">${item.index}</td>
+                    <td class="py-2 px-2 text-white">${item.time}</td>
+                    <td class="py-2 px-2 text-right text-white font-mono">${item.displacement.toFixed(2)}</td>
+                    <td class="py-2 px-2 text-right text-white font-mono">${item.rate.toFixed(2)}</td>
+                    <td class="py-2 px-2 text-center ${item.statusClass} font-semibold">${item.status}</td>
+                </tr>
+            `).join('');
+        }
+
+        // ==================== ECharts 图表初始化 ====================
+        function initChart() {
+            const chartDom = document.getElementById('displacementChart');
+            const myChart = echarts.init(chartDom);
+            
+            const times = monitoringData.map(d => d.time);
+            const displacements = monitoringData.map(d => d.displacement);
+            const rates = monitoringData.map(d => d.rate);
+
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'cross'
+                    },
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    borderColor: '#334155',
+                    textStyle: {
+                        color: '#fff'
+                    }
+                },
+                legend: {
+                    data: ['累计位移', '形变速率', '预警阈值'],
+                    textStyle: {
+                        color: '#94a3b8'
+                    },
+                    top: 10
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    top: '60px',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    boundaryGap: false,
+                    data: times,
+                    axisLine: {
+                        lineStyle: {
+                            color: '#334155'
+                        }
+                    },
+                    axisLabel: {
+                        color: '#94a3b8'
+                    }
+                },
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: '累计位移 (mm)',
+                        min: 0,
+                        max: 15,
+                        position: 'left',
+                        axisLine: {
+                            show: true,
+                            lineStyle: {
+                                color: '#3b82f6'
+                            }
+                        },
+                        axisLabel: {
+                            color: '#94a3b8',
+                            formatter: '{value}'
+                        },
+                        splitLine: {
+                            lineStyle: {
+                                color: '#334155',
+                                type: 'dashed'
+                            }
+                        }
+                    },
+                    {
+                        type: 'value',
+                        name: '形变速率 (mm/h)',
+                        min: 0,
+                        max: 1.5,
+                        position: 'right',
+                        axisLine: {
+                            show: true,
+                            lineStyle: {
+                                color: '#f59e0b'
+                            }
+                        },
+                        axisLabel: {
+                            color: '#94a3b8',
+                            formatter: '{value}'
+                        },
+                        splitLine: {
+                            show: false
+                        }
+                    }
+                ],
+                series: [
+                    {
+                        name: '累计位移',
+                        type: 'line',
+                        yAxisIndex: 0,
+                        data: displacements,
+                        smooth: true,
+                        lineStyle: {
+                            color: '#3b82f6',
+                            width: 3
+                        },
+                        itemStyle: {
+                            color: '#3b82f6'
+                        },
+                        areaStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: 'rgba(59, 130, 246, 0.3)' },
+                                { offset: 1, color: 'rgba(59, 130, 246, 0.05)' }
+                            ])
+                        },
+                        markLine: {
+                            symbol: 'none',
+                            data: [
+                                {
+                                    yAxis: 10,
+                                    lineStyle: {
+                                        color: '#ef4444',
+                                        type: 'dashed',
+                                        width: 2
+                                    },
+                                    label: {
+                                        formatter: '预警阈值 10mm',
+                                        color: '#ef4444',
+                                        position: 'end'
+                                    }
+                                }
+                            ]
+                        },
+                        markPoint: {
+                            data: [
+                                {
+                                    name: '最大位移',
+                                    coord: ['23:00', 12],
+                                    value: '12.0mm',
+                                    itemStyle: {
+                                        color: '#ef4444'
+                                    },
+                                    label: {
+                                        formatter: '关键节点\n12.0mm',
+                                        color: '#fff',
+                                        backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                                        borderRadius: 4,
+                                        padding: 5
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        name: '形变速率',
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: rates,
+                        smooth: true,
+                        lineStyle: {
+                            color: '#f59e0b',
+                            width: 2,
+                            type: 'dashed'
+                        },
+                        itemStyle: {
+                            color: '#f59e0b'
+                        }
+                    }
+                ]
+            };
+
+            myChart.setOption(option);
+            
+            // 响应式调整
+            window.addEventListener('resize', () => {
+                myChart.resize();
+            });
+        }
+
+        // ==================== 页面初始化 ====================
+        document.addEventListener('DOMContentLoaded', function() {
+            renderTable();
+            initChart();
+        });
+    </script>
+</body>
+</html>
